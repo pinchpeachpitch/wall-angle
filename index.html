@@ -17,14 +17,23 @@ h1{font-size:20px;margin:0;font-weight:700}
 header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 #st{font-size:13px;color:var(--soft)}
 main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:100%;max-width:520px;margin:0 auto}
-svg{width:100%;max-height:44vh}
+svg{width:100%;max-height:38vh}
 #num{font-size:clamp(64px,22vw,120px);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-2px}
 #num small{font-size:.45em;letter-spacing:0}
 #kind{font-size:22px;font-weight:700;color:var(--hold)}
 #kind.v{color:var(--teal)}
+#align{display:flex;align-items:center;gap:10px;width:100%;max-width:400px;font-size:15px;color:var(--soft);margin-top:6px}
+#bar{flex:1;height:14px;border-radius:7px;background:var(--btn);position:relative}
+#bar::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--soft)}
+#dot{position:absolute;top:1px;left:50%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--hold)}
+#dot.ok{background:var(--teal)}
+#fb{font-variant-numeric:tabular-nums;color:var(--ink);min-width:6.5em;text-align:right}
 #hint{font-size:15px;color:var(--soft);text-align:center;margin:4px 0 0}
+.seg{display:flex;gap:4px;width:100%;max-width:520px;margin:10px auto 0;background:var(--btn);border-radius:12px;padding:4px}
 .row{display:flex;gap:10px;width:100%;max-width:520px;margin:12px auto 0}
 button{flex:1;min-height:52px;font:inherit;font-weight:700;border:0;border-radius:12px;background:var(--btn);color:var(--ink);cursor:pointer}
+.seg button{min-height:44px;background:transparent;color:var(--soft)}
+.seg button.on{background:var(--ink);color:var(--bg)}
 button:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
 #hold.on{background:var(--hold);color:#fff}
 #go{background:var(--teal);color:#fff}
@@ -36,6 +45,10 @@ summary{cursor:pointer;padding:6px 0}
 </head>
 <body>
 <header><h1>벽 각도기</h1><span id="st">센서 대기 중</span></header>
+<div class="seg" role="group" aria-label="재는 방법">
+  <button id="mSide">옆면 대기</button>
+  <button id="mBack">뒷면 대기</button>
+</div>
 <main>
 <svg id="pic" viewBox="0 0 300 260" aria-label="벽 옆모습 그림">
   <line x1="10" y1="236" x2="290" y2="236" stroke="var(--line)" stroke-width="3"/>
@@ -47,7 +60,8 @@ summary{cursor:pointer;padding:6px 0}
 </svg>
 <div id="num">--<small>°</small></div>
 <div id="kind">&nbsp;</div>
-<p id="hint">폰 뒷면을 벽에 딱 붙이고 들어 주세요.</p>
+<div id="align"><span>앞뒤</span><div id="bar"><i id="dot"></i></div><b id="fb">--</b></div>
+<p id="hint">&nbsp;</p>
 </main>
 <button id="go" hidden>센서 켜기</button>
 <div class="row">
@@ -58,7 +72,8 @@ summary{cursor:pointer;padding:6px 0}
 <details>
 <summary>사용법과 한계</summary>
 <p>벽 각도는 수직에서 기울어진 정도예요. 0°는 수직 벽, 90°는 천장(루프)이에요. 벽이 나를 덮치면 오버행, 뒤로 누우면 슬랩이에요.</p>
-<p>0점 보정: 폰을 평평한 바닥이나 탁자에 화면이 위로 오게 놓고 누르세요. 카메라 튀어나온 부분 때문에 생기는 기울어짐을 줄여 줘요. 바닥이 기울어 있으면 그만큼 틀려요.</p>
+<p>옆면 대기: 볼륨 버튼 반대쪽(왼쪽) 긴 모서리를 벽에 대요. 모서리를 축으로 폰이 앞뒤로 기울어도 각도는 그대로예요. 앞뒤 막대는 화면이 똑바로 섰는지 보는 용도예요(가운데 초록이면 0.5° 안쪽). 오른쪽 모서리를 대면 오버행과 슬랩이 반대로 나와요.</p>
+<p>뒷면 대기: 폰 뒷면을 벽에 붙여요. 0점 보정은 이 방식에서만 써요. 폰을 평평한 바닥에 화면이 위로 오게 놓고 누르면 카메라 튀어나온 부분 때문에 생기는 기울어짐을 줄여 줘요.</p>
 <p>폰 센서는 대략 1° 안팎의 오차가 있을 수 있어요(기종마다 달라요). 벽이 울퉁불퉁하면 몇 군데 재서 비교하세요.</p>
 </details>
 <script>
@@ -66,14 +81,16 @@ summary{cursor:pointer;padding:6px 0}
 const $=id=>document.getElementById(id);
 const num=$('num'),kind=$('kind'),st=$('st'),msg=$('msg'),holdB=$('hold'),calB=$('cal'),goB=$('go');
 const D=Math.PI/180;
+const clamp=x=>Math.max(-1,Math.min(1,x));
 let v=null,held=false,got=0,src='';
-let cal=null;
+let cal=null,mode='side';
 try{cal=JSON.parse(localStorage.getItem('wallcal')||'null')}catch(e){}
+try{mode=localStorage.getItem('wallmode')||'side'}catch(e){}
 
 const norm=a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return[a[0]/l,a[1]/l,a[2]/l]};
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-function rot(p){ // apply saved calibration rotation (Rodrigues)
+function rot(p){ // apply saved calibration rotation (Rodrigues), back mode only
   if(!cal)return p;
   const k=cal.k,c=Math.cos(cal.t),s=Math.sin(cal.t),kv=cross(k,p),d=dot(k,p);
   return[0,1,2].map(i=>p[i]*c+kv[i]*s+k[i]*d*(1-c));
@@ -109,25 +126,47 @@ function draw(a){ // a: wall angle in degrees, + = overhang
   $('arc').setAttribute('d',Math.abs(a)<0.5?'':`M${px},${py-R} A${R},${R} 0 0 ${a>0?1:0} ${ax.toFixed(1)},${ay.toFixed(1)}`);
 }
 
-function wallAngle(){
-  const w=rot(v),s=Math.max(-1,Math.min(1,w[2]));
-  return-Math.asin(s)/D;
+function reading(){ // returns {a: wall angle (+ overhang), fb: front/back tilt or null}
+  if(mode==='back')return{a:-Math.asin(clamp(rot(v)[2]))/D,fb:null};
+  // side mode: left long edge (opposite the volume keys) on the wall
+  const th=Math.acos(Math.min(1,Math.abs(v[1])))/D;
+  const s=v[0]*(v[1]>=0?1:-1);
+  return{a:s<0?th:-th,fb:Math.asin(clamp(v[2]))/D};
 }
 function tick(){
   if(v&&!held){
-    const a=wallAngle(),m=Math.abs(a);
+    const r=reading(),m=Math.abs(r.a);
     num.innerHTML=`${m.toFixed(1)}<small>°</small>`;
-    kind.textContent=m<1?'수직':a>0?'오버행':'슬랩';
+    kind.textContent=m<1?'수직':r.a>0?'오버행':'슬랩';
     kind.className=m<1?'v':'';
-    draw(a);
+    draw(r.a);
+    if(r.fb!=null){
+      const f=r.fb,af=Math.abs(f);
+      $('fb').textContent=`${af.toFixed(1)}° ${af<0.05?'':f>0?'위로':'아래로'}`;
+      $('dot').style.left=`${50+Math.max(-10,Math.min(10,f))*4.6}%`;
+      $('dot').classList.toggle('ok',af<0.5);
+    }
   }
   requestAnimationFrame(tick);
 }
+function setMode(m){
+  mode=m;
+  try{localStorage.setItem('wallmode',m)}catch(e){}
+  $('mSide').classList.toggle('on',m==='side');
+  $('mBack').classList.toggle('on',m==='back');
+  $('align').hidden=m!=='side';
+  calB.hidden=m!=='back';
+  $('hint').textContent=m==='side'?'볼륨 버튼 반대쪽(왼쪽) 긴 모서리를 벽에 대세요.':'폰 뒷면을 벽에 딱 붙이고 들어 주세요.';
+  msg.textContent='';
+}
+$('mSide').onclick=()=>setMode('side');
+$('mBack').onclick=()=>setMode('back');
+setMode(mode==='back'?'back':'side');
 draw(0);
 requestAnimationFrame(tick);
 
 setInterval(()=>{
-  if(got){st.textContent=held?'값 고정됨':cal?'측정 중 · 보정 적용':'측정 중';}
+  if(got){st.textContent=held?'값 고정됨':(mode==='back'&&cal)?'측정 중 · 보정 적용':'측정 중';}
 },400);
 setTimeout(()=>{
   if(got)return;
