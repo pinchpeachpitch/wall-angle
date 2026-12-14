@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>벽 각도기</title>
+<meta name="theme-color" content="#14171c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111316);--ink:light-dark(#14171c,#eef0f2);--soft:light-dark(#5b626b,#a3aab2);--wall:light-dark(#d9b98a,#8a6f4a);--wall2:light-dark(#b8966a,#6b5536);--hold:#e0287a;--teal:#0f8b8d;--line:light-dark(#c9ced4,#3a4047);--btn:light-dark(#eef0f2,#1f2328)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI","Apple SD Gothic Neo","Noto Sans KR",sans-serif;overflow-x:clip;display:flex;flex-direction:column;padding:12px max(16px,env(safe-area-inset-left)) 16px}
+h1{font-size:20px;margin:0;font-weight:700}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+#st{font-size:13px;color:var(--soft)}
+main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:100%;max-width:520px;margin:0 auto}
+svg{width:100%;max-height:44vh}
+#num{font-size:clamp(64px,22vw,120px);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-2px}
+#num small{font-size:.45em;letter-spacing:0}
+#kind{font-size:22px;font-weight:700;color:var(--hold)}
+#kind.v{color:var(--teal)}
+#hint{font-size:15px;color:var(--soft);text-align:center;margin:4px 0 0}
+.row{display:flex;gap:10px;width:100%;max-width:520px;margin:12px auto 0}
+button{flex:1;min-height:52px;font:inherit;font-weight:700;border:0;border-radius:12px;background:var(--btn);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+#hold.on{background:var(--hold);color:#fff}
+#go{background:var(--teal);color:#fff}
+#msg{font-size:14px;color:var(--soft);text-align:center;max-width:520px;margin:10px auto 0;min-height:1.5em}
+details{max-width:520px;margin:8px auto 0;font-size:14px;color:var(--soft);width:100%}
+summary{cursor:pointer;padding:6px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>벽 각도기</h1><span id="st">센서 대기 중</span></header>
+<main>
+<svg id="pic" viewBox="0 0 300 260" aria-label="벽 옆모습 그림">
+  <line x1="10" y1="236" x2="290" y2="236" stroke="var(--line)" stroke-width="3"/>
+  <line x1="120" y1="236" x2="120" y2="20" stroke="var(--soft)" stroke-width="2" stroke-dasharray="6 6"/>
+  <polygon id="wall" fill="var(--wall)" stroke="var(--wall2)" stroke-width="2"/>
+  <g id="holds"></g>
+  <path id="arc" fill="none" stroke="var(--hold)" stroke-width="3"/>
+  <text x="126" y="30" font-size="13" fill="var(--soft)">수직선</text>
+</svg>
+<div id="num">--<small>°</small></div>
+<div id="kind">&nbsp;</div>
+<p id="hint">폰 뒷면을 벽에 딱 붙이고 들어 주세요.</p>
+</main>
+<button id="go" hidden>센서 켜기</button>
+<div class="row">
+  <button id="hold">값 고정</button>
+  <button id="cal">0점 보정</button>
+</div>
+<p id="msg"></p>
+<details>
+<summary>사용법과 한계</summary>
+<p>벽 각도는 수직에서 기울어진 정도예요. 0°는 수직 벽, 90°는 천장(루프)이에요. 벽이 나를 덮치면 오버행, 뒤로 누우면 슬랩이에요.</p>
+<p>0점 보정: 폰을 평평한 바닥이나 탁자에 화면이 위로 오게 놓고 누르세요. 카메라 튀어나온 부분 때문에 생기는 기울어짐을 줄여 줘요. 바닥이 기울어 있으면 그만큼 틀려요.</p>
+<p>폰 센서는 대략 1° 안팎의 오차가 있을 수 있어요(기종마다 달라요). 벽이 울퉁불퉁하면 몇 군데 재서 비교하세요.</p>
+</details>
+<script>
+{
+const $=id=>document.getElementById(id);
+const num=$('num'),kind=$('kind'),st=$('st'),msg=$('msg'),holdB=$('hold'),calB=$('cal'),goB=$('go');
+const D=Math.PI/180;
+let v=null,held=false,got=0,src='';
+let cal=null;
+try{cal=JSON.parse(localStorage.getItem('wallcal')||'null')}catch(e){}
+
+const norm=a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return[a[0]/l,a[1]/l,a[2]/l]};
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function rot(p){ // apply saved calibration rotation (Rodrigues)
+  if(!cal)return p;
+  const k=cal.k,c=Math.cos(cal.t),s=Math.sin(cal.t),kv=cross(k,p),d=dot(k,p);
+  return[0,1,2].map(i=>p[i]*c+kv[i]*s+k[i]*d*(1-c));
+}
+function feed(u){ // u = "up" direction in phone coordinates
+  got++;
+  if(!v)v=u;else v=norm(v.map((x,i)=>x+(u[i]-x)*0.15));
+}
+addEventListener('deviceorientation',e=>{
+  if(e.beta==null||e.gamma==null)return;
+  src='o';
+  const b=e.beta*D,g=e.gamma*D;
+  feed([-Math.cos(b)*Math.sin(g),Math.sin(b),Math.cos(b)*Math.cos(g)]);
+});
+addEventListener('devicemotion',e=>{
+  if(src==='o')return;
+  const a=e.accelerationIncludingGravity;
+  if(!a||a.x==null)return;
+  src='m';
+  feed(norm([a.x,a.y,a.z]));
+});
+
+const holds=[.18,.38,.58,.78];
+function draw(a){ // a: wall angle in degrees, + = overhang
+  const px=120,py=236,L=200,r=a*D,ex=px+L*Math.sin(r),ey=py-L*Math.cos(r);
+  const nx=-Math.cos(r)*14,ny=-Math.sin(r)*14;
+  $('wall').setAttribute('points',`${px},${py} ${ex},${ey} ${ex+nx},${ey+ny} ${px+nx},${py}`);
+  $('holds').innerHTML=holds.map((f,i)=>{
+    const x=px+L*f*Math.sin(r)+Math.cos(r)*6,y=py-L*f*Math.cos(r)+Math.sin(r)*6;
+    return`<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="9" ry="6" transform="rotate(${a.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)})" fill="${i%2?'var(--teal)':'var(--hold)'}"/>`;
+  }).join('');
+  const R=70,ax=px+R*Math.sin(r),ay=py-R*Math.cos(r);
+  $('arc').setAttribute('d',Math.abs(a)<0.5?'':`M${px},${py-R} A${R},${R} 0 0 ${a>0?1:0} ${ax.toFixed(1)},${ay.toFixed(1)}`);
+}
+
+function wallAngle(){
+  const w=rot(v),s=Math.max(-1,Math.min(1,w[2]));
+  return-Math.asin(s)/D;
+}
+function tick(){
+  if(v&&!held){
+    const a=wallAngle(),m=Math.abs(a);
+    num.innerHTML=`${m.toFixed(1)}<small>°</small>`;
+    kind.textContent=m<1?'수직':a>0?'오버행':'슬랩';
+    kind.className=m<1?'v':'';
+    draw(a);
+  }
+  requestAnimationFrame(tick);
+}
+draw(0);
+requestAnimationFrame(tick);
+
+setInterval(()=>{
+  if(got){st.textContent=held?'값 고정됨':cal?'측정 중 · 보정 적용':'측정 중';}
+},400);
+setTimeout(()=>{
+  if(got)return;
+  if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+    goB.hidden=false;msg.textContent='아이폰은 "센서 켜기"를 눌러 허용해 주세요.';
+  }else if(!isSecureContext){
+    msg.textContent='센서가 꺼져 있어요. 주소가 https로 시작해야 해요.';
+  }else{
+    msg.textContent='센서 값이 안 들어와요. 폰에서 열었는지, 브라우저 설정의 "동작 센서"가 허용인지 확인해 주세요.';
+  }
+},2000);
+
+goB.onclick=async()=>{
+  try{
+    const r=await DeviceOrientationEvent.requestPermission();
+    if(r==='granted'){goB.hidden=true;msg.textContent='';}
+    else msg.textContent='센서 허용이 거절됐어요.';
+  }catch(e){msg.textContent='센서 허용을 요청하지 못했어요.';}
+};
+holdB.onclick=()=>{
+  held=!held;
+  holdB.classList.toggle('on',held);
+  holdB.textContent=held?'다시 측정':'값 고정';
+};
+calB.onclick=()=>{
+  if(!v){msg.textContent='센서 값이 아직 없어요.';return;}
+  if(cal){cal=null;try{localStorage.removeItem('wallcal')}catch(e){}calB.textContent='0점 보정';msg.textContent='보정을 지웠어요.';return;}
+  if(v[2]<0.9){msg.textContent='화면이 위로 오게 평평한 곳에 놓고 눌러 주세요.';return;}
+  const z=[0,0,1],c=cross(v,z),l=Math.hypot(...c);
+  cal=l<1e-6?null:{k:c.map(x=>x/l),t:Math.acos(Math.min(1,dot(v,z)))};
+  try{localStorage.setItem('wallcal',JSON.stringify(cal))}catch(e){}
+  calB.textContent='보정 지우기';
+  msg.textContent=cal?`보정했어요 (${(cal.t/D).toFixed(1)}° 차이).`:'이미 평평해요. 보정할 게 없어요.';
+};
+if(cal)calB.textContent='보정 지우기';
+
+if('serviceWorker' in navigator&&location.protocol==='https:'){
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+}
+</script>
+</body>
+</html>
